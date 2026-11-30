@@ -12,7 +12,7 @@ Fork of [RPP](https://github.com/jjtronics/RPP) by JJtronics, built on [Cassini]
 - Pause, Resume and Stop a running print
 - Printer online/offline status indicator
 - Large preview image of the selected model (or the one being printed), from the slice file
-- During a print: top view of the plate with the parts that are already finished in green
+- During a print: 3D view of the parts that fills up green as they are printed (finished parts fully green)
 - Layer count and print height in mm (read from the `.ctb`/`.goo` header, also for encrypted CTB)
 - Saved printers: pick the active printer from a list in the header
 - Network search: finds printers via UDP broadcast; for printers in another subnet (behind a router) give the subnet, it is swept host by host (at most /22)
@@ -38,7 +38,7 @@ The central application. Starts a Flask HTTP server on port 5001 (debug mode off
 | `/files` | GET | Lists all files in `uploads/` with size in MB, upload time, layer count, layer height and total height, newest first |
 | `/print-file` | POST | Starts a background thread that uploads the selected file to the printer and immediately starts the print; with `mix: {cycles, stroke}` it mixes first |
 | `/preview/<filename>` | GET | PNG of the slicer preview inside an uploaded `.ctb`/`.goo`, 404 if it has none |
-| `/progress-map/<filename>?layer=N` | GET | Top view PNG with the parts finished at layer N in green; the slicer preview while the view is still being built |
+| `/progress-map/<filename>?layer=N` | GET | 3D view PNG with everything up to layer N in green; the slicer preview while the view is still being built |
 | `/progress/<filename>` | GET | Returns upload/transfer progress for a running print job (0–100), plus `error` if sending failed |
 | `/mix` | POST | Generates a resin-mixing file (`cycles`, `stroke` in mm), sends it to the printer and stops it on its last cycle |
 | `/stop-print` | POST | Sends a stop command to the printer via Cassini |
@@ -127,7 +127,7 @@ Extracts the slicer's preview image from a slice file and returns it as PNG (no 
 
 Results are cached per file version. The printer panel shows the preview of the selected file, or of the file being printed if it was uploaded through RPP.
 
-`progress_png()` is the top view shown during a print: all layers are decoded once in a background thread (a few seconds) into a ~600 px wide map holding, per cell, the highest layer that exposes it. Cells whose top layer is below the current layer are drawn green, the rest grey (lighter = higher). Supported: `.goo` and encrypted CTB (CHITUBOX 2.x; layers XOR'ed with the per-file key and partly AES-encrypted, as documented by UVtools). The LCD image is mirrored back to match the slicer view.
+`progress_png()` is the 3D view shown during a print: all layers are decoded once in a background thread (a few seconds) into a ~600 px wide height map holding, per cell, the highest layer that exposes it. That height map is rendered once from the front, 50° up (each cell a solid column, so overhangs and their supports show as walls), keeping the layer of every pixel; per request the pixels below the current layer are coloured green, the rest grey. Supported: `.goo` and encrypted CTB (CHITUBOX 2.x; layers XOR'ed with the per-file key and partly AES-encrypted, as documented by UVtools). The LCD image is mirrored back to match the slicer view.
 
 ---
 

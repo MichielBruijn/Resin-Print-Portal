@@ -1,4 +1,5 @@
 """Extract the slicer's preview image from .ctb / .goo files as PNG."""
+import math
 import os
 import struct
 import threading
@@ -151,7 +152,7 @@ def file_info(path):
     return info
 
 
-# --- Top view: per pixel the highest layer that exposes it ----------------------
+# --- 3D view during a print, from the highest layer that exposes each pixel ----------------------
 _map_cache = {}  # path -> (mtime, (w, h, layers, tops) or None)
 _map_busy = set()
 
@@ -186,7 +187,8 @@ def _ctb_layers(buf):
         raise ValueError('only encrypted CTB is supported')
     size, off = struct.unpack_from('<2I', buf, 4)
     s = _aes(buf[off:off + size])
-    ptrs = struct.unpack_from('<I', s, 8)[0]
+    ptrs, mm_w = struct.unpack_from('<If', s, 8)
+    lh = struct.unpack_from('<f', s, 0x24)[0]
     w, h, count = struct.unpack_from('<3I', s, 0x38)
     init = (struct.unpack_from('<I', s, 0x80)[0] * 0x2D83CDAC + 0xD8A83423) & 0xFFFFFFFF
 
@@ -203,18 +205,19 @@ def _ctb_layers(buf):
             ks = array('I', ((key + j * init) & 0xFFFFFFFF for j in range((dlen + 3) // 4)))
             d =(int.from_bytes(d, 'little') ^ int.from_bytes(ks.tobytes()[:dlen], 'little')).to_bytes(dlen, 'little')
         return _ctb_runs(d)
-    return w, h, (layer(i) for i in range(count))
+    return w, h, mm_w / w, lh, (layer(i) for i in range(count))
 
 
 def _goo_layers(buf):
     hdr, layers = goo_file.parse(buf)
-    return hdr['res_x'], hdr['res_y'], (goo_file.runs(l['data']) for l in layers)
+    w = hdr['res_x']
+    return w, hdr['res_y'], hdr['display_w'] / w, hdr['layer_height'], (goo_file.runs(l['data']) for l in layers)
 
 
 def _build_map(path):
     with open(path, 'rb') as f:
         buf = f.read()
-    w, h, layers = (_ctb_layers if path.lower().endswith('.ctb') else _goo_layers)(buf)
+    w, h, px_mm, lh, layers = (_ctb_layers if path.lower().endswith('.ctb') else _goo_layers)(buf)
     sc = -(-w // 600)  # ~600 px wide
     cw, ch = -(-w // sc), -(-h // sc)
     tops = array('I', bytes(4 * cw * ch))
@@ -237,21 +240,69 @@ def _build_map(path):
     flipped = array('I')
     for y in range(ch):
         flipped += tops[y * cw:(y + 1) * cw][::-1]
-    return cw, ch, n, flipped
+    return (n,) + _render(flipped, cw, ch, n, sc * px_mm, lh)
+
+
+_EL = math.radians(50)  # camera elevation
+
+
+def _render(tops, cw, ch, n, cell_mm, lh):
+    """The plate seen from the front, 50 degrees up, cropped to the parts.
+    Per pixel: layer << 4 | shade (0-15); 0 = background.
+    shortcut: every cell is a solid column up to its top layer, so overhangs and the
+    supports under them come out as walls; decode bottom layers too if that bothers."""
+    ds = math.sin(_EL)                  # screen rows per cell of depth
+    zs = lh / cell_mm * math.cos(_EL)   # screen rows per layer
+    off = n * zs + 1
+    rows = int(ch * ds + off) + 2
+    img = array('I', bytes(4 * cw * rows))
+    xs = []
+    for x in range(cw):
+        horizon = rows  # front to back: everything from this row down is already covered
+        for y in range(ch - 1, -1, -1):
+            row = y * cw
+            v = tops[row + x]
+            if not v:
+                continue
+            base = (y + 1) * ds + off   # front edge on the plate
+            front = base - v * zs       # front edge of the top face
+            t = int(front - ds)         # back edge of the top face
+            for r in range(t, min(int(base), horizon)):
+                if r < front:
+                    img[r * cw + x] = v << 4 | 15
+                    continue
+                lay = min(v, max(1, int((base - r) / zs)))
+                # light from the left: a wall with its neighbours on the right faces the light
+                lit = (sum(tops[row + x + i] >= lay for i in range(1, 7) if x + i < cw)
+                       - sum(tops[row + x - i] >= lay for i in range(1, 7) if x >= i))
+                img[r * cw + x] = lay << 4 | 8 + (lit * 7) // 6
+            if t < horizon:
+                horizon = t
+        if horizon < rows:
+            xs.append(x)
+    used = [r for r in range(rows) if any(img[r * cw:(r + 1) * cw])]
+    if not used:
+        return 1, 1, array('I', [0])
+    r0, r1 = max(0, used[0] - 6), min(rows, used[-1] + 7)
+    c0, c1 = max(0, xs[0] - 6), min(cw, xs[-1] + 7)
+    out = array('I')
+    for r in range(r0, r1):
+        out += img[r * cw + c0:r * cw + c1]
+    return c1 - c0, r1 - r0, out
 
 
 def _build_bg(path, mtime):
     try:
         m = _build_map(path)
     except Exception as e:
-        print(f"Top view failed for {path}: {e}", flush=True)
+        print(f"3D view failed for {path}: {e}", flush=True)
         m = None
     _map_cache[path] = (mtime, m)
     _map_busy.discard(path)
 
 
 def progress_png(path, layer):
-    """Top view PNG: parts finished at `layer` green, the rest grey (lighter = higher).
+    """3D view PNG: everything printed up to `layer` green, the rest grey.
     None while it is still being built (in the background) or if the file is unsupported."""
     try:
         mtime = os.path.getmtime(path)
@@ -265,7 +316,10 @@ def progress_png(path, layer):
         return None
     if hit[1] is None:
         return None
-    w, h, n, tops = hit[1]
-    lut = [b'\0\0\0'] + [bytes((40, 100 + 155 * v // n, 60)) if v < layer else bytes([80 + 150 * v // n] * 3)
-                         for v in range(1, n + 1)]
-    return _png(w, h, b''.join(map(lut.__getitem__, tops)))
+    n, w, h, px = hit[1]
+    done = max(0, min(layer - 1, n))
+    shades = [(0.25 + 0.75 * i / 15) for i in range(16)]
+    green = [bytes(int(c * f) for c in (70, 210, 100)) for f in shades]
+    grey = [bytes(int(c * f) for c in (215, 215, 220)) for f in shades]
+    lut = [b'\0\0\0'] * 16 + green * done + grey * (n - done)
+    return _png(w, h, b''.join(map(lut.__getitem__, px)))
