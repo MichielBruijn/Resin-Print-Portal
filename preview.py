@@ -317,7 +317,7 @@ def progress_png(path, layer):
     if hit[1] is None:
         return None
     n, w, h, px = hit[1]
-    done = max(0, min(layer - 1, n))
+    done = max(0, min(layer, n))  # the current layer counts as done, so 530/530 is all green
     shades = [(0.25 + 0.75 * i / 15) for i in range(16)]
     green = [bytes(int(c * f) for c in (70, 210, 100)) for f in shades]
     grey = [bytes(int(c * f) for c in (215, 215, 220)) for f in shades]
