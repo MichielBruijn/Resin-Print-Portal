@@ -72,9 +72,17 @@ def checksum(body):
 
 def decode(data, npix):
     """RLE layer data -> bytearray of pixel values."""
+    px = bytearray()
+    for val, cnt in runs(data):
+        px += bytes([val]) * cnt
+    assert len(px) == npix, (len(px), npix)
+    return px
+
+
+def runs(data):
+    """Yield (pixel value, count) for each run of RLE layer data."""
     assert data[0] == 0x55, 'layer magic'
     assert checksum(data[1:-1]) == data[-1], 'checksum'
-    px = bytearray()
     i, end, cur = 1, len(data) - 1, 0
     while i < end:
         b = data[i]; i += 1
@@ -86,7 +94,7 @@ def decode(data, npix):
             else:
                 cnt = 1
             cur = cur + diff if nlen & 2 == 0 else cur - diff
-            px += bytes([cur]) * cnt
+            yield cur, cnt
             continue
         if kind == 1:
             val = data[i]; i += 1
@@ -96,10 +104,8 @@ def decode(data, npix):
         for _ in range(nlen):
             cnt = (cnt << 8) | data[i]; i += 1
         cnt = (cnt << 4) | (b & 0x0F)
-        px += bytes([val]) * cnt
+        yield val, cnt
         cur = val
-    assert len(px) == npix, (len(px), npix)
-    return px
 
 
 def encode_black(npix):

@@ -521,6 +521,18 @@ def get_preview(filename):
     return Response(png, mimetype='image/png', headers={'Cache-Control': 'max-age=300'})
 
 
+@app.route('/progress-map/<filename>')
+def get_progress_map(filename):
+    """Top view with the parts finished at ?layer= in green; the slicer preview until it is built."""
+    filepath = upload_path(filename)
+    png = preview.progress_png(filepath, request.args.get('layer', 0, type=int)) if filepath else None
+    if png is None:
+        resp = get_preview(filename)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    return Response(png, mimetype='image/png', headers={'Cache-Control': 'max-age=300'})
+
+
 @app.route('/progress/<filename>')
 def get_progress(filename):
     resp = {'progress': progress_status.get(filename, 0)}
