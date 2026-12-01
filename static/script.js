@@ -464,7 +464,7 @@ function renderStatus(data) {
             }
             item('Layer', layers);
             let thumb = null;
-            if (data.file && data.file !== selectedFile && data.file in fileInfo) {
+            if (data.file && data.file in fileInfo) {
                 thumb = Object.assign(document.createElement('img'), { className: 'mini-thumb', alt: '', src: previewUrl(data.file) });
                 thumb.onerror = () => thumb.remove();
             }
