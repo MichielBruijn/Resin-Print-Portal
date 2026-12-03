@@ -170,6 +170,8 @@ async def do_upload(printer, filename, start_printing=False):
             if progress[0] < 0:
                 logging.error("File upload failed!")
                 sys.exit(1)
+            if not progress[1]:  # status from before the download started: size still 0
+                continue
             bar(progress[0] / progress[1])
             if progress[0] >= progress[1]:
                 break
