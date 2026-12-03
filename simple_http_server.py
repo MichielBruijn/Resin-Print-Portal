@@ -52,10 +52,12 @@ class SimpleHTTPServer:
     async def handle_client_inner(self, reader, writer):
         logging.debug(f"HTTP connection from {writer.get_extra_info('peername')}")
         data = b''
-        while True:
-            data += await reader.read(1024)
-            if b'\r\n\r\n' in data:
-                break
+        while b'\r\n\r\n' not in data:
+            chunk = await reader.read(1024)
+            if not chunk:  # closed early; read() at EOF never yields, so this spun forever
+                writer.close()
+                return
+            data += chunk
 
         logging.debug(f"HTTP request: {data}")
         request_line = data.decode().splitlines()[0]

@@ -664,10 +664,11 @@ def _mix_and_print(printer_ip, cycles, stroke, then_print):
         json.dump({'cycles': cycles, 'stroke': stroke, 'pad': pad}, f)
 
     after = f', then print {then_print[1]}' if then_print else ''
-    set_job(f'Mixing {cycles} x {stroke:g} mm{after}')
+    set_job(f'Sending mix to the printer{after}')
     if not upload_and_print(printer_ip, filepath, MIX_NAME):
         set_job(error=f'Mix could not start: {job_errors.get(MIX_NAME, "unknown error")}')
         return
+    set_job(f'Mixing {cycles} x {stroke:g} mm{after}')
 
     started = {'at': time.time(), 'seen': False}
 

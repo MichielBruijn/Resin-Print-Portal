@@ -80,6 +80,12 @@ class SimpleMQTTServer:
 
             if read_future in completed:
                 d = read_future.result()
+                if not d:  # printer closed the connection
+                    outgoing_messages_future.cancel()
+                    writer.close()
+                    if client_id is not None:
+                        self.connected_clients.pop(client_id, None)
+                    return
                 data += d
                 read_future = asyncio.ensure_future(reader.read(1024))
             else:
