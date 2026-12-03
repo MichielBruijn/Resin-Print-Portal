@@ -93,6 +93,21 @@ async def create_servers():
     http, http_port, http_task = await create_http_server()
     return mqtt, http
 
+async def connect_or_exit(printer):
+    """M66666 handshake, 3 tries: the printer sometimes doesn't call back (seen right after power-on)."""
+    for attempt in range(3):
+        mqtt, http = await create_servers()  # fresh: a timed-out wait cancels the connection future
+        try:
+            if await printer.connect(mqtt, http):
+                return
+            logging.error("Failed to connect to printer")
+            sys.exit(1)
+        except asyncio.TimeoutError:
+            logging.warning(f"Printer did not connect back, retrying ({attempt+1}/3)...")
+            await asyncio.sleep(3)
+    logging.error("Printer did not connect back; is it still starting up?")
+    sys.exit(1)
+
 async def do_print_control(printer, action_fn, action_name):
     for attempt in range(3):
         try:
@@ -127,11 +142,7 @@ async def do_resume(printer):
     await do_print_control(printer, lambda p: p.resume_print(), "resumed")
 
 async def do_print(printer, filename):
-    mqtt, http = await create_servers()
-    connected = await printer.connect(mqtt, http)
-    if not connected:
-        logging.error("Failed to connect to printer")
-        sys.exit(1)
+    await connect_or_exit(printer)
 
     result = await printer.print_file(filename)
     if result:
@@ -145,11 +156,7 @@ async def do_upload(printer, filename, start_printing=False):
         logging.error(f"{filename} does not exist")
         sys.exit(1)
 
-    mqtt, http = await create_servers()
-    connected = await printer.connect(mqtt, http)
-    if not connected:
-        logging.error("Failed to connect to printer")
-        sys.exit(1)
+    await connect_or_exit(printer)
 
     upload_task = asyncio.create_task(printer.upload_file(filename, start_printing=start_printing))
     basename = filename.split('\\')[-1].split('/')[-1]
