@@ -306,7 +306,7 @@ function uploadFile() {
 
 function printSelectedFile() {
     if (selectedFile) {
-        const body = { filename: selectedFile };
+        const body = { filename: selectedFile, raise_top: document.getElementById('raise-top').checked };
         if (document.getElementById('mix-first').checked) {
             body.mix = {
                 cycles: parseInt(document.getElementById('mix-cycles').value),

@@ -167,3 +167,47 @@ def build_mix(cycles, stroke):
                  wait_after_cure=0.0, wait_after_lift=0.0, wait_before_cure=0.0,
                  pwm=0, data=black, **mv)
     return build(hdr, [layer] * cycles)
+
+
+# --- Raise the platform to the top when a print is done --------------------
+RAISE_MARGIN_MM = 5.0  # stop this far below the printer's max Z
+RAISE_MIN_MM = 10.0    # don't bother for less than this
+PER_LAYER_KEYS = ('lift_h', 'lift_s', 'lift_h2', 'lift_s2', 'retract_h', 'retract_s',
+                  'retract_h2', 'retract_s2', 'wait_after_cure', 'wait_after_lift',
+                  'wait_before_cure', 'pwm')
+
+
+def per_layer_matches(hdr, layers):
+    """True if the per-layer values equal what the printer uses with per_layer=0,
+    so switching to per_layer=1 doesn't change the print (transition exposures
+    are the slicer's own ramp)."""
+    bl, tl = hdr['b_layer_count'], hdr['transition_layers']
+    for i, lay in enumerate(layers):
+        p = 'b_' if i < bl else ''
+        keys = PER_LAYER_KEYS + (('exposure',) if i < bl or i >= bl + tl else ())
+        if any(abs(lay[k] - hdr[p + k]) > 1e-3 for k in keys):
+            return False
+    return True
+
+
+def add_raise(buf):
+    """Slicer .goo + one unexposed last layer that lifts the platform to just
+    below the top. None if the print already ends that high."""
+    hdr, layers = parse(buf)
+    if not hdr['per_layer'] and not per_layer_matches(hdr, layers):
+        raise ValueError('per-layer settings differ from the global ones')
+    last = layers[-1]
+    z = last['z'] + hdr['layer_height']
+    dist = hdr['machine_z'] - RAISE_MARGIN_MM - z
+    if dist < RAISE_MIN_MM:
+        return None
+    slow = min(last['lift_h'], dist)  # peel phase as the slicer set it
+    fast_s = last['lift_s2'] or last['lift_s']  # non-TSMC files may have no 2nd speed
+    raise_layer = dict(last, pause=0, pause_z=z, z=z, exposure=0.1, light_off_delay=0.0,
+                       wait_after_cure=0.0, wait_after_lift=0.0, wait_before_cure=0.0, pwm=0,
+                       lift_h=slow, lift_h2=dist - slow, lift_s2=fast_s,
+                       retract_h=0.0, retract_h2=0.0,
+                       data=encode_black(hdr['res_x'] * hdr['res_y']))
+    secs = (slow / last['lift_s'] + (dist - slow) / fast_s) * 60
+    hdr = dict(hdr, per_layer=1, print_time=hdr['print_time'] + int(secs))
+    return build(hdr, layers + [raise_layer])

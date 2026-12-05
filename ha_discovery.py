@@ -29,6 +29,8 @@ def state(raw, file_info=None, mix=None, job=None):
     machine = _name(CurrentStatus, st.get('CurrentStatus', 0))
     pstat = _name(PrintInfoStatus, pi.get('Status', 0))
     layer, total = pi.get('CurrentLayer', 0), pi.get('TotalLayer', 0)
+    if file_info and total == file_info.get('layers', 0) + 1:  # RPP's raise-to-top layer
+        total, layer = total - 1, min(layer, total - 1)
     idle = pstat in ('CANCELED', 'STOPPED', 'IDLE')
     done = idle or pstat == 'COMPLETE'
     paused = pstat in ('PAUSED_HW', 'PAUSED_LIFTED')

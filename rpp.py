@@ -404,6 +404,11 @@ def print_status():
         if st['file'] and st['file'] != MIX_NAME:
             path = upload_path(st['file'])
             info = preview.file_info(path) if path else None
+        if info and total == info['layers'] + 1:  # raise-to-top layer
+            total = info['layers']
+            layer = min(layer, total)
+            if not idle:
+                progress = layer / total * 100
 
         return jsonify({
             'file': st['file'],
@@ -504,12 +509,38 @@ def upload_and_print(printer_ip, filepath, filename):
     threading.Thread(target=cleanup, daemon=True).start()
     return ok
 
-def run_print_job(printer_ip, filepath, filename):
+def run_print_job(printer_ip, filepath, filename, raise_top=False):
     """Wrapper that holds the print lock during the entire job."""
     with print_lock:
         job_errors.pop(filename, None)
         progress_status[filename] = 50
-        upload_and_print(printer_ip, filepath, filename)
+        send_print(printer_ip, filepath, filename, raise_top)
+
+
+def send_print(printer_ip, filepath, filename, raise_top):
+    """upload_and_print; with raise_top a copy of a .goo gets a last layer that
+    lifts the platform to just below the top."""
+    if not (raise_top and filename.lower().endswith('.goo')):
+        return upload_and_print(printer_ip, filepath, filename)
+    try:
+        with open(filepath, 'rb') as f:
+            data = goo_file.add_raise(f.read())
+    except Exception as e:
+        print(f"{filename}: raise layer failed: {e}", flush=True)
+        job_errors[filename] = f'Could not add the raise layer: {e}'
+        progress_status[filename] = 100
+        return False
+    if data is None:  # print already ends near the top
+        return upload_and_print(printer_ip, filepath, filename)
+    os.makedirs(MIX_DIR, exist_ok=True)
+    copy = os.path.join(MIX_DIR, filename)  # same name on the printer
+    with open(copy, 'wb') as f:
+        f.write(data)
+    print(f"{filename}: raise-to-top layer added", flush=True)
+    try:
+        return upload_and_print(printer_ip, copy, filename)
+    finally:
+        os.remove(copy)
 
 @app.route('/preview/<filename>')
 def get_preview(filename):
@@ -556,6 +587,9 @@ def print_file():
     if not os.path.exists(filepath):
         return jsonify({'error': f'File {filename} not found.'})
 
+    raise_top = bool(data.get('raise_top'))
+    note = ' (raise to top: .goo only, skipped)' if raise_top and not filename.lower().endswith('.goo') else ''
+
     mix = None
     if data.get('mix'):
         mix, err = mix_params(data['mix'])
@@ -567,14 +601,14 @@ def print_file():
 
     if mix:
         print(f"Queueing mix ({mix[0]} x {mix[1]} mm) + print job for {filename}", flush=True)
-        threading.Thread(target=run_mix_job, args=(printer_ip, *mix, (filepath, filename))).start()
-        return jsonify({'message': f'Mixing first, then printing {filename}', 'filename': MIX_NAME})
+        threading.Thread(target=run_mix_job, args=(printer_ip, *mix, (filepath, filename, raise_top))).start()
+        return jsonify({'message': f'Mixing first, then printing {filename}{note}', 'filename': MIX_NAME})
 
     print(f"Queueing print job for {filename}", flush=True)
-    job_thread = threading.Thread(target=run_print_job, args=(printer_ip, filepath, filename))
+    job_thread = threading.Thread(target=run_print_job, args=(printer_ip, filepath, filename, raise_top))
     job_thread.start()
 
-    return jsonify({'message': f'Uploading and printing {filename}...', 'filename': filename})
+    return jsonify({'message': f'Uploading and printing {filename}...{note}', 'filename': filename})
 
 
 MIX_DIR = os.path.join(UPLOAD_FOLDER, '.generated')  # hidden from /files
@@ -719,10 +753,10 @@ def _mix_and_print(printer_ip, cycles, stroke, then_print):
         set_job()
         return
 
-    filepath, filename = then_print
+    filepath, filename, raise_top = then_print
     time.sleep(3)
     set_job(f'Mixed; sending {filename} to the printer')
-    if upload_and_print(printer_ip, filepath, filename):
+    if send_print(printer_ip, filepath, filename, raise_top):
         set_job()
     else:
         set_job(error=f'Print after mix failed: {job_errors.get(filename, "unknown error")}')

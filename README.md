@@ -18,6 +18,7 @@ Fork of [RPP](https://github.com/jjtronics/RPP) by JJtronics, built on [Cassini]
 - Network search: finds printers via UDP broadcast; for printers in another subnet (behind a router) give the subnet, it is swept host by host (at most /22)
 - **Home Assistant**: the printer shows up as a device (MQTT discovery) with status sensors and pause/resume/stop buttons; the raw status is published too (broker, login, topic and interval set in the web UI)
 - **Mix resin**: pump the platform up and down (no exposure) to stir the resin in the vat
+- **Raise to top when done** (.goo): lift the platform to just below the top after the last layer
 
 ## File overview
 
@@ -156,7 +157,7 @@ Computes MD5 and file size when a route is registered — these are sent to the 
 Single-page HTML interface. The top part stays in place, only the file list below it scrolls (on small or low screens the whole page scrolls):
 
 - **Header:** online/offline badge, printer picker, and the *Printers…* and *Home Assistant…* dialogs.
-- **Printer panel:** large preview of the selected file (or of the job on the printer when nothing is selected); machine/print state, layer and height in mm, progress bar, elapsed/remaining/ready time, Pause/Resume/Stop during a job; the selected file with Print, Mix first, Upload and Delete; and the Mix resin panel (Mix and Print are disabled while the printer is busy).
+- **Printer panel:** large preview of the selected file (or of the job on the printer when nothing is selected); machine/print state, layer and height in mm, progress bar, elapsed/remaining/ready time, Pause/Resume/Stop during a job; the selected file with Print, Mix first, Raise to top when done, Upload and Delete; and the Mix resin panel (Mix and Print are disabled while the printer is busy).
 - **Files:** table of uploaded files with thumbnail, name, layers, height, upload time and size (newest first).
 
 ---
@@ -349,6 +350,12 @@ A completed job leaves the printer on its "print complete" screen (see below), b
 **Mix first** (checkbox next to Print) runs that mix with the cycles/stroke from the Mix panel, waits until the printer is ready again and then sends and starts the selected file, so you don't have to be there in between. If the mix is stopped or fails, the print is not started. The purple line in the printer panel shows what the background job is doing.
 
 While mixing, the progress bar counts the requested cycles (not the padding cycles), so it reaches 100% and shows **Mix finished ✓** after the automatic stop; a mix stopped early shows **Mix stopped**.
+
+## Raise to top when done
+
+The printer has no remote move command, so the lift has to be in the file. With **Raise to top when done** checked, RPP sends a copy of the selected `.goo` with one extra, unexposed layer (black image, LED power 0) after the last one. That layer lifts the platform to 5 mm below the printer's max Z (`machine_z` in the file, 165 mm on the Mars 4 Ultra) at the file's own lift speeds (slow peel distance first) and does not retract. The original in `uploads/` is not changed; the copy is deleted after sending. Progress and layer counts ignore the extra layer.
+
+The copy gets `per_layer=1`, so the printer uses the per-layer lift values. RPP first checks that those equal the global settings (they do in slicer-made files); if not, the print is refused rather than changed. Other formats (CTB) are sent unchanged. A print that already ends within 10 mm of the target gets no extra layer.
 
 ## Notes on the "print complete" screen
 
