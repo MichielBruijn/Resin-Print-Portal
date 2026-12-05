@@ -67,10 +67,10 @@ def _goo_preview(path):
     big = struct.unpack_from(fmt, hdr, 0)[-1]
     if not any(big):
         return None
-    rgb = bytearray()
-    for (v,) in struct.iter_unpack('>H', big):  # RGB565, big-endian
-        rgb += bytes((((v >> 11) & 0x1F) << 3, ((v >> 5) & 0x3F) << 2, (v & 0x1F) << 3))
-    return _png(290, 290, bytes(rgb))
+    px = [bytes((((v >> 11) & 0x1F) << 3, ((v >> 5) & 0x3F) << 2, (v & 0x1F) << 3))
+          for (v,) in struct.iter_unpack('>H', big)]  # RGB565, big-endian
+    # Stored column by column (x/y swapped compared to the CTB preview of the same model)
+    return _png(290, 290, b''.join(px[x * 290 + y] for y in range(290) for x in range(290)))
 
 
 def preview_png(path):
