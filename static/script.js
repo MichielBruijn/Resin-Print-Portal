@@ -4,7 +4,13 @@ let selectedFile = null;
 let fileInfo = {};      // name -> {uploaded, layers, height, layer_height}
 let printerState = {};  // last /print-status answer + derived flags
 
+const isGoo = name => !!name && name.toLowerCase().endsWith('.goo');
+
 document.addEventListener('DOMContentLoaded', () => {
+    for (const id of ['mix-cycles', 'mix-stroke']) {  // last used mix values
+        const v = localStorage.getItem(id);
+        if (v) document.getElementById(id).value = v;
+    }
     updateMixEstimate();
     fetchPrintStatus();
     fetchFiles();
@@ -306,7 +312,7 @@ function uploadFile() {
 
 function printSelectedFile() {
     if (selectedFile) {
-        const body = { filename: selectedFile, raise_top: document.getElementById('raise-top').checked };
+        const body = { filename: selectedFile, raise_top: isGoo(selectedFile) && document.getElementById('raise-top').checked };
         if (document.getElementById('mix-first').checked) {
             body.mix = {
                 cycles: parseInt(document.getElementById('mix-cycles').value),
@@ -548,6 +554,8 @@ function showJob(job) {
 function updateMixEstimate() {
     const cycles = parseInt(document.getElementById('mix-cycles').value) || 0;
     const stroke = parseFloat(document.getElementById('mix-stroke').value) || 0;
+    if (cycles) localStorage.setItem('mix-cycles', cycles);
+    if (stroke) localStorage.setItem('mix-stroke', stroke);
     const perCycle = 2 * (1 / 150 + Math.max(stroke - 1, 0) / 500) * 60 + 1.6;
     document.getElementById('mix-estimate').textContent = `≈ ${Math.max(1, Math.round(perCycle * cycles / 60))} min`;
 }
@@ -699,6 +707,7 @@ function selectFile(filename) {
 function showSelected() {
     const f = selectedFile && fileInfo[selectedFile];
     document.getElementById('selected-name').textContent = selectedFile || '—';
+    document.getElementById('raise-top-label').style.display = isGoo(selectedFile) ? '' : 'none';
     const del = document.getElementById('btn-delete');
     del.disabled = !selectedFile;
     del.title = selectedFile ? 'Delete ' + selectedFile : 'Select a file first';
