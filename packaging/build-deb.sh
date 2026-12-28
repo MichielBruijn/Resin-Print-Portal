@@ -21,6 +21,7 @@ install -d "$APP" "$STAGE/DEBIAN" "$STAGE/usr/lib/systemd/system" "$STAGE/etc/de
 install -m 644 rpp.py cassini.py saturn_printer.py simple_http_server.py simple_mqtt_server.py \
     goo_file.py preview.py mqtt_publish.py discover.py ha_discovery.py firmware_check.py "$APP/"
 cp -r static templates "$APP/"
+echo "$VERSION" > "$APP/VERSION"
 install -m 644 packaging/debian/$PKG.service "$STAGE/usr/lib/systemd/system/"
 install -m 644 packaging/debian/default "$STAGE/etc/default/$PKG"
 install -m 644 README.md "$STAGE/usr/share/doc/$PKG/"

@@ -41,9 +41,27 @@ def upload_path(filename):
         return None
     return os.path.join(UPLOAD_FOLDER, filename)
 
+def app_version():
+    """VERSION file (.deb), else the git tag, e.g. v0.0.14 or v0.0.14-8-ge15516e; '' if unknown."""
+    try:
+        with open(os.path.join(BASE_DIR, 'VERSION')) as f:
+            return 'v' + f.read().strip()
+    except OSError:
+        pass
+    try:
+        # safe.directory: the service user doesn't own the checkout
+        return subprocess.run(['git', '-c', f'safe.directory={BASE_DIR}', '-C', BASE_DIR, 'describe', '--tags'],
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+
+
+VERSION = app_version()  # read once: the version that is running, not what was pulled since
+
+
 @app.route('/')
 def index():
-    return render_template('index.html')
+    return render_template('index.html', version=VERSION)
 
 
 @app.route('/favicon.ico')

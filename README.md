@@ -155,6 +155,7 @@ Single-page HTML interface. The top part stays in place, only the file list belo
 - **Header:** online/offline badge, printer picker, and the *Printers…* and *Home Assistant…* dialogs.
 - **Printer panel:** large preview of the selected file (or of the job on the printer when nothing is selected); machine/print state, layer and height in mm, progress bar, elapsed/remaining/ready time, Pause/Resume/Stop during a job; the selected file with Print, Mix first, Raise to top when done, Upload and Delete; and the Mix resin panel (Mix and Print are disabled while the printer is busy).
 - **Files:** table of uploaded files with thumbnail, name, layers, height, upload time and size (newest first).
+- **Footer:** the running RPP version (git tag, or the package version for the `.deb`).
 
 ---
 
