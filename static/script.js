@@ -723,19 +723,13 @@ function showBigPreview() {
     let name = null, label = '';
     if (selectedFile) { name = selectedFile; label = ps.jobShown && ps.file === selectedFile ? 'Printing' : ''; }
     else if (ps.jobShown && !ps.mix && ps.file) { name = ps.file; label = 'Printing'; }
-    // While printing: top view with finished parts in green
-    const map = label && ps.total_layers;
-    document.getElementById('preview-label').textContent = map ? 'Printing · green = done' : label;
+    document.getElementById('preview-label').textContent = label;
     document.getElementById('preview-name').textContent = name || 'Select a file below';
-    const want = !name ? '' : map ? `/progress-map/${encodeURIComponent(name)}?v=${(fileInfo[name] || {}).uploaded || 0}&layer=${ps.current_layer}`
-        : previewUrl(name);
+    const want = name ? previewUrl(name) : '';
     if (img.dataset.src === want) return;
     img.dataset.src = want;
-    if (img.dataset.name !== name) {  // new layer of the same file: no flicker
-        img.dataset.name = name;
-        img.style.display = 'none';
-        img.nextElementSibling.style.display = 'flex';
-    }
+    img.style.display = 'none';
+    img.nextElementSibling.style.display = 'flex';
     if (want) img.src = want; else img.removeAttribute('src');
 }
 
